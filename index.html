@@ -1,0 +1,1432 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+
+<title>Đôi bàn tay kỳ diệu</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<style>
+* {
+    box-sizing:border-box;
+}
+
+body {
+    margin:0;
+    overflow:hidden;
+    font-family:Arial,sans-serif;
+    background:#d9f2e8;
+    user-select:none;
+}
+
+canvas {
+    display:block;
+    width:100vw;
+    height:100vh;
+    touch-action:none;
+}
+
+#header {
+    position:absolute;
+    top:8px;
+    width:100%;
+    text-align:center;
+    pointer-events:none;
+}
+
+h1 {
+    font-size:clamp(20px,3vw,38px);
+    color:#238662;
+    margin:5px;
+    text-shadow:1px 2px white;
+}
+
+#question {
+    display:inline-block;
+    background:#fff3bc;
+    border:4px solid #ffc34d;
+    border-radius:22px;
+    padding:10px 24px;
+    color:#a85c24;
+    font-size:clamp(18px,2.5vw,32px);
+    font-weight:bold;
+}
+
+#score {
+    position:absolute;
+    top:12px;
+    left:12px;
+    background:white;
+    border-radius:15px;
+    padding:12px;
+    color:#d99500;
+    font-size:22px;
+    font-weight:bold;
+}
+
+#video {
+    position:absolute;
+    bottom:65px;
+    right:10px;
+    width:120px;
+    max-width:18vw;
+    transform:scaleX(-1);
+    border:4px solid white;
+    border-radius:15px;
+    pointer-events:none;
+}
+
+#status {
+    position:absolute;
+    right:10px;
+    bottom:45px;
+    background:white;
+    padding:5px 10px;
+    border-radius:10px;
+    font-size:13px;
+}
+
+#controls {
+    position:absolute;
+    bottom:10px;
+    width:100%;
+    display:flex;
+    justify-content:center;
+    flex-wrap:wrap;
+    gap:8px;
+}
+
+button {
+    border:0;
+    border-radius:18px;
+    background:#26966d;
+    color:white;
+    padding:12px 18px;
+    font-size:17px;
+    font-weight:bold;
+    cursor:pointer;
+    box-shadow:0 4px 0 #167451;
+}
+
+#overlay {
+    position:absolute;
+    inset:0;
+    background:#245e4acc;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    z-index:20;
+}
+
+.panel {
+    width:min(700px,92vw);
+    padding:28px;
+    background:#fff9df;
+    border:6px solid #ffca58;
+    border-radius:30px;
+    text-align:center;
+}
+
+.panel p {
+    font-size:21px;
+    line-height:1.5;
+}
+
+.panel button {
+    margin:8px;
+}
+
+#feedback {
+    position:absolute;
+    top:43%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    background:white;
+    color:#238662;
+    padding:18px 25px;
+    border-radius:24px;
+    font-size:clamp(22px,4vw,45px);
+    font-weight:bold;
+    text-align:center;
+    display:none;
+    pointer-events:none;
+    z-index:10;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="header">
+    <h1>🌈 ĐÔI BÀN TAY KỲ DIỆU</h1>
+    <div id="question">Bé giúp cô giáo nhé!</div>
+</div>
+
+<div id="score">⭐ 0/8</div>
+
+<video id="video" autoplay playsinline muted></video>
+
+<div id="status">Camera chưa bật</div>
+
+<div id="feedback"></div>
+
+<div id="controls">
+    <button onclick="repeatQuestion()">🔊 Đọc lại</button>
+    <button onclick="fullScreen()">⛶ Toàn màn hình</button>
+    <button onclick="location.reload()">🔄 Chơi lại</button>
+</div>
+
+<div id="overlay">
+    <div class="panel" id="panel">
+
+        <div style="font-size:75px">🌈 🖐️ 🎒</div>
+
+        <h1>ĐÔI BÀN TAY KỲ DIỆU</h1>
+
+        <p>
+            Bé hãy giúp cô giáo sắp xếp đồ dùng!
+            <br>
+            Chụm hai ngón tay để cầm đồ vật.
+            <br>
+            Mở hai ngón tay để thả đồ vật.
+        </p>
+
+        <button onclick="startGame(true)">
+            📷 Chơi bằng bàn tay
+        </button>
+
+        <button onclick="startGame(false)">
+            🖱️ Chơi bằng chuột
+        </button>
+
+    </div>
+</div>
+
+<script>
+
+// =================================
+// CẤU HÌNH
+// =================================
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const video = document.getElementById("video");
+
+let W,H;
+
+function resize(){
+
+    W = canvas.width = innerWidth;
+    H = canvas.height = innerHeight;
+
+}
+
+resize();
+window.addEventListener("resize",resize);
+
+// =================================
+// NỘI DUNG 8 MÀN CHƠI
+// =================================
+
+const levels = [
+
+    {
+        title:"Bé đến lớp",
+        task:"Tặng mỗi bạn một chiếc ba lô",
+        target:"👧",
+        item:"🎒",
+        count:3
+    },
+
+    {
+        title:"Giờ uống nước",
+        task:"Tặng mỗi bạn một chiếc cốc",
+        target:"🧒",
+        item:"🥤",
+        count:3
+    },
+
+    {
+        title:"Bé tập vẽ",
+        task:"Đặt mỗi quyển vở một chiếc bút màu",
+        target:"📒",
+        item:"🖍️",
+        count:3
+    },
+
+    {
+        title:"Bé chăm sóc búp bê",
+        task:"Tặng mỗi búp bê một chiếc mũ",
+        target:"🧸",
+        item:"👒",
+        count:3
+    },
+
+    {
+        title:"Giờ ăn của bé",
+        task:"Đặt mỗi chiếc bát một chiếc thìa",
+        target:"🥣",
+        item:"🥄",
+        count:4
+    },
+
+    {
+        title:"Bé chăm sóc cây",
+        task:"Đặt mỗi chậu một bông hoa",
+        target:"🪴",
+        item:"🌷",
+        count:3
+    },
+
+    {
+        title:"Bé cất đồ chơi",
+        task:"Đưa mỗi ô tô vào một gara",
+        target:"🏠",
+        item:"🚗",
+        count:4
+    },
+
+    {
+        title:"Bé thưởng cho bạn",
+        task:"Tặng mỗi bạn một ngôi sao",
+        target:"👧",
+        item:"⭐",
+        count:4
+    }
+
+];
+
+let level = 0;
+let current = levels[0];
+
+let targets = [];
+let items = [];
+
+let dragging = null;
+
+let running = false;
+let starting = false;
+let locked = false;
+let finished = false;
+
+let cameraEnabled = false;
+let hands;
+
+let handX = 0;
+let handY = 0;
+let handVisible = false;
+let pinching = false;
+let lastHandTime = 0;
+
+let particles = [];
+
+// Độ nhạy cầm và thả đồ vật
+const PINCH_CLOSE = 0.32;
+const PINCH_OPEN = 0.48;
+
+// =================================
+// GIỌNG ĐỌC
+// =================================
+
+function speak(text){
+
+    if(!("speechSynthesis" in window)) return;
+
+    speechSynthesis.cancel();
+
+    const u = new SpeechSynthesisUtterance(text);
+
+    u.lang = "vi-VN";
+    u.rate = 0.85;
+    u.pitch = 1.15;
+
+    const voice = speechSynthesis.getVoices().find(
+        v => v.lang.toLowerCase().startsWith("vi")
+    );
+
+    if(voice) u.voice = voice;
+
+    speechSynthesis.speak(u);
+
+}
+
+function repeatQuestion(){
+
+    if(!running || finished) return;
+
+    speak(current.task + " nhé!");
+
+}
+
+// =================================
+// MEDIAPIPE HANDS
+// =================================
+
+async function setupCamera(){
+
+    const stream =
+        await navigator.mediaDevices.getUserMedia({
+
+            video:{
+                width:640,
+                height:480,
+                facingMode:"user"
+            },
+
+            audio:false
+
+        });
+
+    video.srcObject = stream;
+
+    await video.play();
+
+    hands = new Hands({
+
+        locateFile:file =>
+        "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"
+        + file
+
+    });
+
+    hands.setOptions({
+
+        maxNumHands:1,
+        modelComplexity:1,
+        minDetectionConfidence:0.65,
+        minTrackingConfidence:0.65
+
+    });
+
+    hands.onResults(onHandResults);
+
+    cameraEnabled = true;
+
+    async function detect(){
+
+        if(!cameraEnabled) return;
+
+        try{
+
+            if(video.readyState>=2){
+
+                await hands.send({image:video});
+
+            }
+
+        }catch(error){
+
+            console.error(error);
+
+        }
+
+        requestAnimationFrame(detect);
+
+    }
+
+    detect();
+
+}
+
+function distance(a,b){
+
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+
+    return Math.hypot(
+        (a.x-b.x)*vw,
+        (a.y-b.y)*vh
+    );
+
+}
+
+function onHandResults(results){
+
+    if(!results.multiHandLandmarks ||
+       !results.multiHandLandmarks.length){
+
+        handVisible = false;
+
+        document.getElementById("status").textContent =
+            "Bé đưa bàn tay vào camera nhé";
+
+        return;
+
+    }
+
+    lastHandTime = performance.now();
+
+    const hand = results.multiHandLandmarks[0];
+
+    const thumb = hand[4];
+    const finger = hand[8];
+
+    // Tọa độ dạng gương
+    const nx = 1-(thumb.x+finger.x)/2;
+    const ny = (thumb.y+finger.y)/2;
+
+    // Mở rộng vùng điều khiển
+    const tx = Math.max(
+        0,
+        Math.min(W,(nx-0.10)/0.80*W)
+    );
+
+    const ty = Math.max(
+        0,
+        Math.min(H,(ny-0.10)/0.80*H)
+    );
+
+    if(!handVisible){
+
+        handX = tx;
+        handY = ty;
+
+    }else{
+
+        handX = handX*0.60 + tx*0.40;
+        handY = handY*0.60 + ty*0.40;
+
+    }
+
+    handVisible = true;
+
+    // Chuẩn hóa khoảng cách theo kích thước bàn tay
+    const palmSize = Math.max(
+        1,
+        distance(hand[0],hand[9])
+    );
+
+    const pinchRatio =
+        distance(thumb,finger)/palmSize;
+
+    if(!pinching && pinchRatio<PINCH_CLOSE){
+
+        pinching = true;
+
+        grabItem(handX,handY);
+
+    }else if(pinching && pinchRatio>PINCH_OPEN){
+
+        pinching = false;
+
+        releaseItem(handX,handY);
+
+    }
+
+    if(dragging){
+
+        dragging.x = handX;
+        dragging.y = handY;
+
+    }
+
+    document.getElementById("status").textContent =
+        pinching
+        ? "✊ Đang cầm đồ vật"
+        : "🖐️ Mở bàn tay";
+
+}
+
+// =================================
+// KHỞI ĐỘNG
+// =================================
+
+async function startGame(useCamera){
+
+    if(starting || running) return;
+
+    starting = true;
+
+    speak("Chào mừng bé đến lớp học kỳ diệu");
+
+    if(useCamera){
+
+        try{
+
+            await setupCamera();
+
+        }catch(error){
+
+            cameraEnabled = false;
+
+            if(video.srcObject){
+
+                video.srcObject.getTracks().forEach(
+                    t=>t.stop()
+                );
+
+                video.srcObject = null;
+
+            }
+
+            alert(
+                "Không mở được camera. "+
+                "Bé có thể chơi bằng chuột."
+            );
+
+        }
+
+    }
+
+    if(!cameraEnabled){
+
+        document.getElementById("status").textContent =
+            "Chế độ chuột";
+
+    }
+
+    document.getElementById("overlay").style.display =
+        "none";
+
+    running = true;
+    starting = false;
+
+    loadLevel();
+
+}
+
+function loadLevel(){
+
+    if(level>=levels.length){
+
+        finishGame();
+        return;
+
+    }
+
+    current = levels[level];
+
+    targets = [];
+    items = [];
+
+    dragging = null;
+    locked = false;
+
+    for(let i=0;i<current.count;i++){
+
+        targets.push({
+            id:i,
+            filled:false
+        });
+
+        items.push({
+            id:i,
+            placed:false,
+            target:-1,
+            x:0,
+            y:0
+        });
+
+    }
+
+    document.getElementById("question").textContent =
+        current.task+"!";
+
+    repeatQuestion();
+
+}
+
+// =================================
+// BỐ TRÍ ĐỒ VẬT
+// =================================
+
+function columnX(i){
+
+    return W*0.12 +
+        W*0.76*(i+0.5)/current.count;
+
+}
+
+function targetY(){
+
+    return H*0.43;
+
+}
+
+function dropY(){
+
+    return H*0.59;
+
+}
+
+function itemY(){
+
+    return H*0.80;
+
+}
+
+function iconSize(){
+
+    return Math.min(
+        W*0.68/current.count,
+        H*0.17
+    );
+
+}
+
+function dropRadius(){
+
+    return iconSize()*0.65;
+
+}
+
+// =================================
+// HÀM VẼ
+// =================================
+
+function rect(x,y,w,h,r,color){
+
+    ctx.fillStyle = color;
+
+    ctx.beginPath();
+
+    ctx.roundRect(
+        x,y,w,h,
+        Math.max(0,Math.min(r,w/2,h/2))
+    );
+
+    ctx.fill();
+
+}
+
+function emoji(symbol,x,y,size){
+
+    ctx.font = size+"px Arial";
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText(symbol,x,y);
+
+}
+
+function circle(x,y,r,color){
+
+    ctx.fillStyle = color;
+
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill();
+
+}
+
+// =================================
+// LỚP HỌC HOẠT HÌNH
+// =================================
+
+function drawClassroom(){
+
+    const wall = ctx.createLinearGradient(
+        0,0,0,H*0.65
+    );
+
+    wall.addColorStop(0,"#e4f8ee");
+    wall.addColorStop(1,"#fff2d9");
+
+    ctx.fillStyle = wall;
+    ctx.fillRect(0,0,W,H);
+
+    // Cửa sổ
+    rect(
+        W*0.04,H*0.16,
+        W*0.18,H*0.18,
+        12,"#ffffff"
+    );
+
+    rect(
+        W*0.05,H*0.17,
+        W*0.16,H*0.16,
+        8,"#a9e4ff"
+    );
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 5;
+
+    ctx.beginPath();
+
+    ctx.moveTo(W*0.13,H*0.17);
+    ctx.lineTo(W*0.13,H*0.33);
+
+    ctx.moveTo(W*0.05,H*0.25);
+    ctx.lineTo(W*0.21,H*0.25);
+
+    ctx.stroke();
+
+    emoji("☀️",W*0.10,H*0.21,H*0.055);
+
+    // Bảng lớp
+    rect(
+        W*0.33,H*0.16,
+        W*0.34,H*0.14,
+        12,"#bd9164"
+    );
+
+    rect(
+        W*0.34,H*0.17,
+        W*0.32,H*0.12,
+        8,"#68a88d"
+    );
+
+    ctx.fillStyle = "white";
+    ctx.font =
+        "bold "+Math.min(W*0.025,H*0.04)+"px Arial";
+
+    ctx.textAlign = "center";
+
+    ctx.fillText(
+        "LỚP HỌC CỦA BÉ",
+        W/2,H*0.235
+    );
+
+    // Kệ đồ chơi
+    rect(
+        W*0.80,H*0.16,
+        W*0.16,H*0.19,
+        10,"#deb483"
+    );
+
+    emoji("🧸",W*0.84,H*0.21,H*0.065);
+    emoji("📚",W*0.92,H*0.21,H*0.065);
+
+    rect(
+        W*0.80,H*0.25,
+        W*0.16,6,2,"#b98a5c"
+    );
+
+    emoji("🚂",W*0.88,H*0.30,H*0.07);
+
+    // Sàn lớp học
+    ctx.fillStyle = "#efd6b4";
+    ctx.fillRect(0,H*0.66,W,H*0.34);
+
+    for(let i=0;i<12;i++){
+
+        ctx.strokeStyle = "#d9b98f";
+        ctx.lineWidth = 1;
+
+        ctx.beginPath();
+        ctx.moveTo(i*W/12,H*0.66);
+        ctx.lineTo(i*W/12,H);
+        ctx.stroke();
+
+    }
+
+    // Thảm chơi
+    rect(
+        W*0.09,H*0.34,
+        W*0.82,H*0.32,
+        30,"#d7eddf"
+    );
+
+    rect(
+        W*0.09,H*0.71,
+        W*0.82,H*0.18,
+        30,"#f7e3a9"
+    );
+
+    // Trang trí
+    emoji("🌷",W*0.045,H*0.55,H*0.09);
+    emoji("🪴",W*0.955,H*0.55,H*0.10);
+
+}
+
+// =================================
+// VẼ NHÓM ĐỐI TƯỢNG ĐÍCH
+// =================================
+
+function drawTargets(){
+
+    const s = iconSize();
+
+    for(const target of targets){
+
+        const x = columnX(target.id);
+        const y = targetY();
+        const dy = dropY();
+
+        // Ô chứa đồ vật tương ứng
+        const hover =
+            dragging &&
+            Math.hypot(
+                dragging.x-x,
+                dragging.y-dy
+            ) < dropRadius();
+
+        circle(
+            x,y,
+            s*0.55,
+            "#ffffff"
+        );
+
+        emoji(
+            current.target,
+            x,y,s
+        );
+
+        rect(
+            x-s*0.58,
+            dy-s*0.40,
+            s*1.16,
+            s*0.80,
+            16,
+            target.filled
+            ? "#b9e8ad"
+            : hover
+            ? "#ffe398"
+            : "#fffdf1"
+        );
+
+        ctx.strokeStyle =
+            target.filled
+            ? "#53ad6c"
+            : "#c9b47d";
+
+        ctx.lineWidth = 3;
+
+        ctx.setLineDash(
+            target.filled ? [] : [7,6]
+        );
+
+        ctx.beginPath();
+
+        ctx.roundRect(
+            x-s*0.58,
+            dy-s*0.40,
+            s*1.16,
+            s*0.80,
+            16
+        );
+
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if(target.filled){
+
+            emoji(
+                current.item,
+                x,dy,s*0.65
+            );
+
+            emoji(
+                "⭐",
+                x+s*0.50,
+                dy-s*0.35,
+                s*0.25
+            );
+
+        }else{
+
+            ctx.fillStyle = "#c5b58f";
+            ctx.font = "bold "+s*0.35+"px Arial";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+
+            ctx.fillText("+",x,dy);
+
+        }
+
+    }
+
+}
+
+// =================================
+// VẼ ĐỒ VẬT CÓ THỂ CẦM
+// =================================
+
+function drawItems(){
+
+    const s = iconSize();
+
+    for(const item of items){
+
+        if(item.placed || item===dragging) continue;
+
+        const x = columnX(item.id);
+        const y = itemY();
+
+        const hover =
+            handVisible &&
+            Math.hypot(handX-x,handY-y)<s*0.55;
+
+        circle(
+            x,y,
+            s*0.53,
+            hover ? "#ffdc76" : "#fffdf0"
+        );
+
+        const bounce =
+            Math.sin(
+                performance.now()*0.003+item.id
+            )*3;
+
+        emoji(
+            current.item,
+            x,y+bounce,
+            s*0.86
+        );
+
+    }
+
+    if(dragging){
+
+        circle(
+            dragging.x,
+            dragging.y,
+            s*0.58,
+            "#fff0a8"
+        );
+
+        emoji(
+            current.item,
+            dragging.x,
+            dragging.y,
+            s*0.90
+        );
+
+    }
+
+}
+
+// =================================
+// CẦM ĐỒ VẬT
+// =================================
+
+function grabItem(x,y){
+
+    if(!running || locked || dragging) return;
+
+    const radius = iconSize()*0.65;
+
+    let nearest = null;
+    let best = radius;
+
+    for(const item of items){
+
+        if(item.placed) continue;
+
+        const d = Math.hypot(
+            x-columnX(item.id),
+            y-itemY()
+        );
+
+        if(d<best){
+
+            nearest = item;
+            best = d;
+
+        }
+
+    }
+
+    if(nearest){
+
+        dragging = nearest;
+
+        dragging.x = x;
+        dragging.y = y;
+
+        playTone(520,0.10);
+
+    }
+
+}
+
+// =================================
+// THẢ ĐỒ VẬT
+// =================================
+
+function releaseItem(x,y){
+
+    if(!dragging) return;
+
+    let nearest = null;
+    let best = dropRadius();
+
+    for(const target of targets){
+
+        const d = Math.hypot(
+            x-columnX(target.id),
+            y-dropY()
+        );
+
+        if(d<best){
+
+            nearest = target;
+            best = d;
+
+        }
+
+    }
+
+    if(nearest && !nearest.filled){
+
+        nearest.filled = true;
+
+        dragging.placed = true;
+        dragging.target = nearest.id;
+
+        createStars(
+            columnX(nearest.id),
+            dropY()
+        );
+
+        playTone(760,0.18);
+
+        dragging = null;
+
+        if(targets.every(t=>t.filled)){
+
+            completeLevel();
+
+        }
+
+        return;
+
+    }
+
+    // Không cho ghép hai đồ vật vào cùng một đối tượng
+    if(nearest && nearest.filled){
+
+        speak(
+            "Bạn này đã có rồi. "+
+            "Bé hãy tìm bạn còn thiếu nhé"
+        );
+
+    }
+
+    // Trả đồ vật về vị trí ban đầu
+    dragging = null;
+
+}
+
+// =================================
+// ÂM THANH
+// =================================
+
+let audioContext;
+
+function playTone(freq,duration){
+
+    try{
+
+        audioContext = audioContext ||
+            new (
+                window.AudioContext ||
+                window.webkitAudioContext
+            )();
+
+        const osc =
+            audioContext.createOscillator();
+
+        const gain =
+            audioContext.createGain();
+
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+
+        osc.type = "sine";
+        osc.frequency.value = freq;
+
+        const now = audioContext.currentTime;
+
+        gain.gain.setValueAtTime(0.10,now);
+
+        gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            now+duration
+        );
+
+        osc.start(now);
+        osc.stop(now+duration);
+
+    }catch(error){}
+
+}
+
+// =================================
+// HIỆU ỨNG NGÔI SAO
+// =================================
+
+function createStars(x,y){
+
+    for(let i=0;i<18;i++){
+
+        particles.push({
+
+            x:x,
+            y:y,
+
+            vx:(Math.random()-0.5)*7,
+            vy:-Math.random()*7,
+
+            life:65+Math.random()*20,
+            size:12+Math.random()*15
+
+        });
+
+    }
+
+}
+
+function drawStars(){
+
+    particles = particles.filter(
+        p=>p.life>0
+    );
+
+    for(const p of particles){
+
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.12;
+        p.life--;
+
+        emoji(
+            "⭐",
+            p.x,p.y,p.size
+        );
+
+    }
+
+}
+
+// =================================
+// HOÀN THÀNH MÀN CHƠI
+// =================================
+
+function completeLevel(){
+
+    if(locked) return;
+
+    locked = true;
+
+    const feedback =
+        document.getElementById("feedback");
+
+    feedback.style.display = "block";
+
+    feedback.textContent =
+        "🎉 Bé ghép đúng rồi!";
+
+    document.getElementById("score").textContent =
+        "⭐ "+(level+1)+"/"+levels.length;
+
+    speak(
+        "Giỏi quá! "+
+        "Mỗi đối tượng đều có một đồ vật tương ứng. "+
+        "Không có đồ vật nào bị thừa."
+    );
+
+    createStars(W/2,H*0.45);
+
+    setTimeout(()=>{
+
+        feedback.style.display = "none";
+
+        level++;
+
+        loadLevel();
+
+    },4500);
+
+}
+
+// =================================
+// VẼ BÀN TAY PHÉP THUẬT
+// =================================
+
+function drawHand(){
+
+    if(!cameraEnabled || !handVisible) return;
+
+    const s = Math.min(H*0.075,W*0.07);
+
+    circle(
+        handX,handY,
+        s*0.60,
+        pinching?"#ffda68":"#ffffff99"
+    );
+
+    emoji(
+        pinching?"🤏":"🖐️",
+        handX,
+        handY,
+        s
+    );
+
+}
+
+// =================================
+// CHƠI BẰNG CHUỘT HOẶC CẢM ỨNG
+// =================================
+
+function pointerPosition(event){
+
+    const r = canvas.getBoundingClientRect();
+
+    return {
+
+        x:(event.clientX-r.left)*W/r.width,
+        y:(event.clientY-r.top)*H/r.height
+
+    };
+
+}
+
+canvas.addEventListener("pointerdown",event=>{
+
+    if(cameraEnabled) return;
+
+    const p = pointerPosition(event);
+
+    grabItem(p.x,p.y);
+
+    if(dragging){
+
+        canvas.setPointerCapture(
+            event.pointerId
+        );
+
+    }
+
+});
+
+canvas.addEventListener("pointermove",event=>{
+
+    if(cameraEnabled || !dragging) return;
+
+    const p = pointerPosition(event);
+
+    dragging.x = p.x;
+    dragging.y = p.y;
+
+});
+
+canvas.addEventListener("pointerup",event=>{
+
+    if(cameraEnabled) return;
+
+    const p = pointerPosition(event);
+
+    releaseItem(p.x,p.y);
+
+});
+
+canvas.addEventListener("pointercancel",()=>{
+
+    dragging = null;
+
+});
+
+// =================================
+// VÒNG LẶP HIỂN THỊ
+// =================================
+
+function animate(){
+
+    // Mất nhận diện bàn tay thì trả đồ vật về
+    if(cameraEnabled &&
+       performance.now()-lastHandTime>700){
+
+        handVisible = false;
+        pinching = false;
+        dragging = null;
+
+    }
+
+    drawClassroom();
+
+    if(running && !finished){
+
+        drawTargets();
+        drawItems();
+
+    }
+
+    drawStars();
+    drawHand();
+
+    requestAnimationFrame(animate);
+
+}
+
+animate();
+
+// =================================
+// TOÀN MÀN HÌNH
+// =================================
+
+function fullScreen(){
+
+    if(!document.fullscreenElement){
+
+        document.documentElement
+            .requestFullscreen?.();
+
+    }else{
+
+        document.exitFullscreen?.();
+
+    }
+
+}
+
+// =================================
+// KẾT THÚC TRÒ CHƠI
+// =================================
+
+function finishGame(){
+
+    finished = true;
+    running = false;
+    cameraEnabled = false;
+
+    if(video.srcObject){
+
+        video.srcObject.getTracks().forEach(
+            track=>track.stop()
+        );
+
+        video.srcObject = null;
+
+    }
+
+    speak(
+        "Chúc mừng bé! "+
+        "Bé đã trở thành trợ lý tuyệt vời "+
+        "của cô giáo!"
+    );
+
+    document.getElementById("panel").innerHTML = `
+
+        <div style="font-size:100px">🏆</div>
+
+        <h1>ĐÔI BÀN TAY KỲ DIỆU</h1>
+
+        <h2>BÉ LÀ TRỢ LÝ XUẤT SẮC</h2>
+
+        <p>Bé đã hoàn thành 8 thử thách!</p>
+
+        <div style="font-size:35px">
+            ⭐⭐⭐⭐⭐⭐⭐⭐
+        </div>
+
+        <button onclick="location.reload()">
+            🌈 Chơi lại
+        </button>
+
+    `;
+
+    document.getElementById("overlay")
+        .style.display = "flex";
+
+}
+
+</script>
+</body>
+</html>
